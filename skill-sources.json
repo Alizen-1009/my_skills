@@ -1,0 +1,162 @@
+{
+  "sources": [
+    {
+      "id": "local",
+      "kind": "local",
+      "path": "skills",
+      "recursive": false,
+      "enabled": true,
+      "exclude": [
+        "gpu_a-pod",
+        "tdd"
+      ]
+    },
+    {
+      "id": "mattpocock-skills",
+      "kind": "git-submodule",
+      "repo": "https://github.com/mattpocock/skills",
+      "path": "external/mattpocock-skills",
+      "skills_path": "skills",
+      "recursive": true,
+      "enabled": true,
+      "exclude": [
+        "ask-matt",
+        "claude-handoff",
+        "code-review",
+        "design-an-interface",
+        "git-guardrails-claude-code",
+        "grill-me",
+        "implement",
+        "implement-spec",
+        "improve-codebase-architecture",
+        "loop-me",
+        "migrate-to-shoehorn",
+        "qa",
+        "request-refactor-plan",
+        "research",
+        "retro",
+        "scaffold-exercises",
+        "setup-matt-pocock-skills",
+        "setup-ts-deep-modules",
+        "tdd",
+        "to-questionnaire",
+        "to-spec",
+        "to-tickets",
+        "triage",
+        "ubiquitous-language",
+        "wait-what"
+      ]
+    },
+    {
+      "id": "addyosmani-agent-skills",
+      "kind": "git-submodule",
+      "repo": "https://github.com/addyosmani/agent-skills",
+      "path": "external/addyosmani-agent-skills",
+      "skills_path": "skills",
+      "recursive": false,
+      "enabled": true,
+      "exclude": [
+        "accessibility-engineering",
+        "browser-testing-with-devtools",
+        "code-review-and-quality",
+        "code-simplification",
+        "constraint-driven-development",
+        "context-engineering",
+        "debugging-and-error-recovery",
+        "documentation-and-adrs",
+        "doubt-driven-development",
+        "git-workflow-and-versioning",
+        "incremental-implementation",
+        "interview-me",
+        "planning-and-task-breakdown",
+        "source-driven-development",
+        "spec-driven-development",
+        "test-driven-development",
+        "using-agent-skills"
+      ]
+    },
+    {
+      "id": "anthropics-skills",
+      "kind": "git-submodule",
+      "repo": "https://github.com/anthropics/skills",
+      "path": "external/anthropics-skills",
+      "skills_path": "skills",
+      "recursive": false,
+      "enabled": true,
+      "exclude": [
+        "academy-guide",
+        "algorithmic-art",
+        "brand-guidelines",
+        "claude-api",
+        "discernment-nudge",
+        "internal-comms",
+        "skill-creator",
+        "web-artifacts-builder"
+      ]
+    },
+    {
+      "id": "karpathy-guidelines",
+      "kind": "git-submodule",
+      "repo": "https://github.com/multica-ai/andrej-karpathy-skills",
+      "path": "external/karpathy-guidelines",
+      "skills_path": "skills",
+      "recursive": false,
+      "enabled": true,
+      "exclude": [
+        "karpathy-guidelines"
+      ]
+    },
+    {
+      "id": "goutoujunshi",
+      "kind": "git-submodule",
+      "repo": "https://github.com/powerycy/goutoujunshi.git",
+      "path": "external/goutoujunshi",
+      "skills_path": ".",
+      "recursive": false,
+      "enabled": true
+    },
+    {
+      "id": "supervisor-skills",
+      "kind": "git-submodule",
+      "repo": "https://github.com/HKUSTDial/Supervisor-Skills.git",
+      "path": "external/supervisor-skills",
+      "skills_path": "skills",
+      "recursive": false,
+      "enabled": true,
+      "include": [
+        "drawio-reconstruction",
+        "figure-designer"
+      ]
+    },
+    {
+      "id": "ai-infra-auto-driven-skills",
+      "kind": "git-submodule",
+      "repo": "https://github.com/BBuf/AI-Infra-Auto-Driven-SKILLS.git",
+      "path": "external/ai-infra-auto-driven-skills",
+      "skills_path": ".",
+      "recursive": true,
+      "enabled": true,
+      "include": [
+        "llm-pipeline-analysis",
+        "llm-serving-auto-benchmark",
+        "llm-serving-capacity-planner",
+        "llm-torch-profiler-analysis",
+        "model-architecture-diagram",
+        "model-compute-simulation",
+        "model-pr-optimization-history",
+        "sglang-model-day0-support",
+        "sglang-prod-incident-triage",
+        "torch-profiler-layer-track"
+      ]
+    },
+    {
+      "id": "humanizer",
+      "kind": "git-submodule",
+      "repo": "https://github.com/blader/humanizer.git",
+      "path": "external/humanizer",
+      "skills_path": ".",
+      "recursive": false,
+      "enabled": true
+    }
+  ]
+}

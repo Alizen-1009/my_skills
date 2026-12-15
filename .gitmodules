@@ -1,0 +1,24 @@
+[submodule "external/mattpocock-skills"]
+	path = external/mattpocock-skills
+	url = https://github.com/mattpocock/skills
+[submodule "external/addyosmani-agent-skills"]
+	path = external/addyosmani-agent-skills
+	url = https://github.com/addyosmani/agent-skills
+[submodule "external/anthropics-skills"]
+	path = external/anthropics-skills
+	url = https://github.com/anthropics/skills
+[submodule "external/karpathy-guidelines"]
+	path = external/karpathy-guidelines
+	url = https://github.com/multica-ai/andrej-karpathy-skills
+[submodule "external/goutoujunshi"]
+	path = external/goutoujunshi
+	url = https://github.com/powerycy/goutoujunshi.git
+[submodule "external/supervisor-skills"]
+	path = external/supervisor-skills
+	url = https://github.com/HKUSTDial/Supervisor-Skills.git
+[submodule "external/ai-infra-auto-driven-skills"]
+	path = external/ai-infra-auto-driven-skills
+	url = https://github.com/BBuf/AI-Infra-Auto-Driven-SKILLS.git
+[submodule "external/humanizer"]
+	path = external/humanizer
+	url = https://github.com/blader/humanizer.git
