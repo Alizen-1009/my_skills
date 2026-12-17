@@ -22,3 +22,6 @@
 [submodule "external/humanizer"]
 	path = external/humanizer
 	url = https://github.com/blader/humanizer.git
+[submodule "external/last30days-skill"]
+	path = external/last30days-skill
+	url = https://github.com/mvanhorn/last30days-skill.git

@@ -229,6 +229,35 @@ class SyncConfigTreeTest(unittest.TestCase):
 
 
 class MainDryRunTest(unittest.TestCase):
+    def test_context_mode_is_gated_without_blocking_other_packages(self) -> None:
+        for version, eligible in (("24.9.0", False), ("24.14.9", False), ("unknown", False),
+                                  ("24.15.0", True), ("25.0.0", True)):
+            with self.subTest(version=version), tempfile.TemporaryDirectory() as temp_dir:
+                output = io.StringIO()
+                with (
+                    patch.object(install_pi_packages, "pi_home", return_value=Path(temp_dir)),
+                    patch.object(install_pi_packages, "node_version", return_value=version),
+                    patch.object(sys, "argv", [str(SCRIPT_PATH), "--dry-run"]),
+                    redirect_stdout(output),
+                ):
+                    self.assertEqual(install_pi_packages.main(), 0)
+                preview = output.getvalue()
+                self.assertIn("[DRY] pi install npm:pi-web-access@", preview)
+                self.assertIn("[DRY] merge Pi config", preview)
+                self.assertEqual("[DRY] pi install npm:context-mode@2.2.21" in preview, eligible)
+                self.assertEqual("requires Node.js >= 24.15.0" in preview, not eligible)
+
+    def test_list_reports_context_mode_pin_without_checking_local_node(self) -> None:
+        output = io.StringIO()
+        with (
+            patch.object(install_pi_packages, "node_version") as probe,
+            patch.object(sys, "argv", [str(SCRIPT_PATH), "--list"]),
+            redirect_stdout(output),
+        ):
+            self.assertEqual(install_pi_packages.main(), 0)
+        probe.assert_not_called()
+        self.assertIn("context-mode\tnpm:context-mode@2.2.21", output.getvalue().splitlines())
+
     def test_previews_packages_and_config_without_pi_or_home(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
             root = Path(temp_dir)

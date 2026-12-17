@@ -1,23 +1,18 @@
-# 已安装 Skills 清单
+# Skills 分层清单
 
 > 此文件由 `python3 scripts/install-skills.py --write-catalog` 自动生成，请勿手工维护。
 
-当前默认安装集共 **57** 个 Skills。
+默认安装集共 **58** 个技能（L1 + L2）。分层表示维护责任，不改变安装顺序或[触发方式](SKILL_TRIGGERS.md)。
 
-## 来源统计
+| 维护层 | 技能数 | 只读查看 |
+| --- | ---: | --- |
+| [L1 个人技能](#l1-个人技能) | 7 | `python3 scripts/install-skills.py --list personal` |
+| [L2 上游扩展](#l2-上游扩展) | 51 | `python3 scripts/install-skills.py --list upstream` |
+| [L3 Pi 运行环境](#l3-pi-运行环境) | — | `python3 scripts/install-pi-packages.py --list` |
 
-| 来源 | 数量 |
-| --- | ---: |
-| local | 7 |
-| https://github.com/mattpocock/skills | 16 |
-| https://github.com/addyosmani/agent-skills | 9 |
-| https://github.com/anthropics/skills | 11 |
-| https://github.com/powerycy/goutoujunshi.git | 1 |
-| https://github.com/HKUSTDial/Supervisor-Skills.git | 2 |
-| https://github.com/BBuf/AI-Infra-Auto-Driven-SKILLS.git | 10 |
-| https://github.com/blader/humanizer.git | 1 |
+## L1 个人技能
 
-## Skills
+在 [skills/](skills/) 中维护工作流程、判断标准和配套资源。
 
 ### local
 
@@ -30,6 +25,21 @@
 | `literature-review` | 自动或手动 | Search and synthesize academic literature, identify research gaps, or verify scholarly citations and claim support. Match quick, narrative, scoping, or systematic review depth to the request. |
 | `minimal-diff` | 自动或手动 | Audit patch scope and reversibility when the user requests a minimal diff or a change is expanding beyond its intended scope. |
 | `personal-skill-authoring` | 自动或手动 | Create, adapt, or maintain personal skills in this repository, including structure, triggers, and local validation. |
+
+## L2 上游扩展
+
+此表按 [external/](external/) 的子模块版本生成。[新机安装](README.md#new-machine-setup) 按 [skill-sources.json](skill-sources.json) 的 `setup_ref` 更新已选技能，内容和描述可能更新。
+
+| 来源 | 数量 |
+| --- | ---: |
+| https://github.com/mattpocock/skills | 16 |
+| https://github.com/addyosmani/agent-skills | 9 |
+| https://github.com/anthropics/skills | 11 |
+| https://github.com/powerycy/goutoujunshi.git | 1 |
+| https://github.com/HKUSTDial/Supervisor-Skills.git | 2 |
+| https://github.com/BBuf/AI-Infra-Auto-Driven-SKILLS.git | 10 |
+| https://github.com/blader/humanizer.git | 1 |
+| https://github.com/mvanhorn/last30days-skill.git | 1 |
 
 ### https://github.com/mattpocock/skills
 
@@ -115,3 +125,14 @@
 | Skill | 调用方式（Pi） | Description |
 | --- | --- | --- |
 | `humanizer` | 自动或手动 | Rewrite AI-sounding text so it reads like the writer without changing what it says. Use when editing or reviewing prose for AI tells: not-X-but-Y contrasts, one-line closers, staged openers, forced triads, dashes everywhere, inflated claims, sales language, stock AI words, bold labels, or filler. |
+
+### https://github.com/mvanhorn/last30days-skill.git
+
+| Skill | 调用方式（Pi） | Description |
+| --- | --- | --- |
+| `last30days` | 自动或手动 | Research the last 30 days; doctor diagnoses broken sources. |
+
+## L3 Pi 运行环境
+
+[Pi CLI 和扩展包](pi-packages.json)、[可移植配置](pi-config/)与[新机安装](README.md#new-machine-setup)单独管理。
+扩展包附带的技能不计入 L1 或 L2。详见 [Pi 包与运行机制](README.md#managed-pi-packages)。

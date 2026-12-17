@@ -3,12 +3,12 @@ from __future__ import annotations
 import importlib.util
 import io
 import json
+import subprocess
 import sys
-import tempfile
 import unittest
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import call, patch
 
 
 SCRIPT_PATH = Path(__file__).resolve().parents[1] / "scripts" / "install-pi.py"
@@ -17,6 +17,17 @@ assert SPEC and SPEC.loader
 install_pi = importlib.util.module_from_spec(SPEC)
 sys.modules[SPEC.name] = install_pi
 SPEC.loader.exec_module(install_pi)
+
+PI = "/usr/local/bin/pi"
+NPM = "/usr/local/bin/npm"
+PIN = "1.10.0"
+PACKAGE = f"@earendil-works/pi-coding-agent@{PIN}"
+PROBE = call([PI, "--version"], capture_output=True, text=True, check=False)
+INSTALL = call([NPM, "install", "--global", "--ignore-scripts", PACKAGE], check=True)
+
+
+def version_result(output: str, status: int = 0) -> subprocess.CompletedProcess:
+    return subprocess.CompletedProcess([PI, "--version"], status, stdout=output, stderr="")
 
 
 class TargetSelectionTest(unittest.TestCase):
@@ -29,192 +40,105 @@ class TargetSelectionTest(unittest.TestCase):
         self.assertFalse(install_pi.should_manage_pi(None, "/tmp/skills"))
 
 
-class PinnedVersionTest(unittest.TestCase):
-    def test_reads_pi_version_from_package_manifest(self) -> None:
-        with tempfile.TemporaryDirectory() as temp_dir:
-            root = Path(temp_dir)
-            (root / "pi-packages.json").write_text(
-                json.dumps({"piVersion": "0.84.2", "packages": []}),
-                encoding="utf-8",
-            )
-            with patch.object(install_pi, "repo_root", return_value=root):
-                version = install_pi.load_pinned_version()
-
-        self.assertEqual(version, "0.84.2")
-
-
-class MidturnCompactionPatchTest(unittest.TestCase):
-    SDK_FIXTURE = '''import { formatNoModelsAvailableMessage } from "./auth-guidance.js";
-import { DEFAULT_THINKING_LEVEL } from "./defaults.js";
-import { convertToLlm } from "./messages.js";
-import { getDefaultSessionDir, SessionManager } from "./session-manager.js";
-    agent = new Agent({
-        maxRetryDelayMs: settingsManager.getProviderRetrySettings().maxRetryDelayMs,
-    });
-    // Restore messages if session has existing data
-'''
-
-    SESSION_FIXTURE = '''    _overflowRecoveryAttempted = false;
-    // Branch summarization state
-        // Emit to extensions first
-        await this._emitExtensionEvent(event);
-        // Case 2: Threshold - context is getting large
-        // For error messages or all-zero usage messages, estimate from the last valid response.
-        // This ensures sessions that hit persistent API errors (e.g. 529) or malformed zero-usage
-        // responses can still compact and do not reset context accounting.
-        let contextTokens;
-        const directContextTokens = assistantMessage.usage ? calculateContextTokens(assistantMessage.usage) : 0;
-        if (assistantMessage.stopReason === "error" || directContextTokens === 0) {
-            const messages = this.agent.state.messages;
-            const estimate = estimateContextTokens(messages);
-            if (estimate.lastUsageIndex === null)
-                return false; // No usage data at all
-            // Verify the usage source is post-compaction. Kept pre-compaction messages
-            // have stale usage reflecting the old (larger) context and would falsely
-            // trigger compaction right after one just finished.
-            const usageMsg = messages[estimate.lastUsageIndex];
-            if (compactionEntry &&
-                usageMsg.role === "assistant" &&
-                usageMsg.timestamp <= new Date(compactionEntry.timestamp).getTime()) {
-                return false;
-            }
-            contextTokens = estimate.tokens;
-        }
-        else {
-            contextTokens = directContextTokens;
-        }
-        if (shouldCompact(contextTokens, contextWindow, settings)) {
-            return await this._runAutoCompaction("threshold", false);
-        }
-        return false;
-'''
-
-    def make_package(self, root: Path) -> None:
-        (root / "dist" / "core").mkdir(parents=True)
-        (root / "package.json").write_text(
-            json.dumps({"name": install_pi.PI_PACKAGE, "version": "0.84.2"}),
-            encoding="utf-8",
-        )
-        (root / "dist" / "core" / "sdk.js").write_text(self.SDK_FIXTURE, encoding="utf-8")
-        (root / "dist" / "core" / "agent-session.js").write_text(
-            self.SESSION_FIXTURE,
-            encoding="utf-8",
-        )
-
-    def test_applies_midturn_guard_and_is_idempotent(self) -> None:
-        with tempfile.TemporaryDirectory() as temp_dir:
-            root = Path(temp_dir)
-            self.make_package(root)
-
-            first = install_pi.patch_pi_midturn_compaction(root, "0.84.2", dry_run=False)
-            second = install_pi.patch_pi_midturn_compaction(root, "0.84.2", dry_run=False)
-            sdk = (root / "dist" / "core" / "sdk.js").read_text(encoding="utf-8")
-            session = (root / "dist" / "core" / "agent-session.js").read_text(encoding="utf-8")
-
-        self.assertTrue(first)
-        self.assertFalse(second)
-        self.assertIn("agent.shouldStopAfterTurn", sdk)
-        self.assertIn("shouldCompactMessages(context.messages)", sdk)
-        self.assertIn("if (estimate.lastUsageIndex !== null)", sdk)
-        self.assertIn("shouldResumeToolLoop", session)
-        self.assertIn("estimate.lastUsageIndex === null ? estimate.tokens", session)
-        self.assertIn("_lastToolBatchTerminated", session)
-        self.assertIn('event.type === "tool_execution_end"', session)
-        self.assertIn("event.result.terminate === true", session)
-        self.assertIn('._runAutoCompaction("threshold", shouldResumeToolLoop)', session)
-        self.assertIn("contextTokens < contextWindow - emergencyReserve", session)
-
-    def test_repairs_a_reviewed_partial_install(self) -> None:
-        with tempfile.TemporaryDirectory() as temp_dir:
-            root = Path(temp_dir)
-            self.make_package(root)
-            install_pi.patch_pi_midturn_compaction(root, "0.84.2", dry_run=False)
-            session_path = root / "dist" / "core" / "agent-session.js"
-            session_path.write_text(self.SESSION_FIXTURE, encoding="utf-8")
-
-            changed = install_pi.patch_pi_midturn_compaction(root, "0.84.2", dry_run=False)
-            session = session_path.read_text(encoding="utf-8")
-
-        self.assertTrue(changed)
-        self.assertIn("shouldResumeToolLoop", session)
-
-    def test_rejects_a_corrupted_partial_patch(self) -> None:
-        with tempfile.TemporaryDirectory() as temp_dir:
-            root = Path(temp_dir)
-            self.make_package(root)
-            sdk_path = root / "dist" / "core" / "sdk.js"
-            sdk_path.write_text(
-                sdk_path.read_text(encoding="utf-8") + "// Mid-turn compaction guard:\n",
-                encoding="utf-8",
-            )
-
-            with self.assertRaisesRegex(ValueError, "incomplete or corrupted"):
-                install_pi.patch_pi_midturn_compaction(root, "0.84.2", dry_run=False)
-
-    def test_rejects_patch_for_unreviewed_pi_version(self) -> None:
-        with tempfile.TemporaryDirectory() as temp_dir:
-            root = Path(temp_dir)
-            self.make_package(root)
-            with self.assertRaisesRegex(ValueError, "only reviewed for Pi 0.84.2"):
-                install_pi.patch_pi_midturn_compaction(root, "0.85.0", dry_run=False)
-
-
-class EnsurePiTest(unittest.TestCase):
-    def test_keeps_matching_pi_without_invoking_npm(self) -> None:
+class InstallPiTest(unittest.TestCase):
+    def run_cli(self, *args: str, pin: str = PIN, paths: tuple = (), results: tuple = ()) -> int:
         with (
-            patch.object(install_pi.shutil, "which", return_value="/usr/local/bin/pi"),
-            patch.object(install_pi, "get_pi_version", return_value="0.84.2"),
-            patch.object(install_pi, "ensure_midturn_compaction_patch") as patch_guard,
-            patch.object(install_pi.subprocess, "run") as run,
-            redirect_stdout(io.StringIO()),
+            patch.object(sys, "argv", [str(SCRIPT_PATH), *args]),
+            patch.object(Path, "read_text", return_value=json.dumps({"piVersion": pin})) as self.read,
+            patch.object(install_pi.shutil, "which", side_effect=paths) as self.which,
+            patch.object(install_pi.subprocess, "run", side_effect=results) as self.run,
+            redirect_stdout(io.StringIO()) as self.stdout,
+            redirect_stderr(io.StringIO()) as self.stderr,
         ):
-            result = install_pi.ensure_pi("0.84.2", dry_run=False)
+            return install_pi.main()
 
+    def test_list_prints_manifest_pin_without_probing_or_installing(self) -> None:
+        self.assertEqual(self.run_cli("--list", "--agent", "pi,codex", pin="1.11.2"), 0)
+        self.assertEqual(self.stdout.getvalue(), "pi\tnpm:@earendil-works/pi-coding-agent@1.11.2\n")
+        self.which.assert_not_called()
+        self.run.assert_not_called()
+
+    def test_dest_and_other_agents_skip_even_manifest_lookup(self) -> None:
+        for args in (("--agent", "pi", "--dest", "/tmp/skills"), ("--agent", "codex")):
+            with self.subTest(args=args):
+                self.assertEqual(self.run_cli(*args), 0)
+                self.read.assert_not_called()
+                self.which.assert_not_called()
+                self.run.assert_not_called()
+
+    def test_rejects_non_exact_pin(self) -> None:
+        self.assertNotEqual(self.run_cli(pin="^1.10.0"), 0)
+        self.assertIn("piVersion", self.stderr.getvalue())
+        self.which.assert_not_called()
+        self.run.assert_not_called()
+
+    def test_installs_missing_pi_and_verifies_it_on_path(self) -> None:
+        result = self.run_cli(paths=(None, NPM, PI), results=(None, version_result(PIN)))
         self.assertEqual(result, 0)
-        patch_guard.assert_called_once_with("/usr/local/bin/pi", "0.84.2", False)
-        run.assert_not_called()
+        self.assertEqual(self.which.call_args_list, [call("pi"), call("npm"), call("pi")])
+        self.assertEqual(self.run.call_args_list, [INSTALL, PROBE])
 
-    def test_dry_run_reports_install_when_pi_is_missing(self) -> None:
-        def which(name: str) -> str | None:
-            return "/usr/local/bin/npm" if name == "npm" else None
+    def test_dry_run_only_reports_missing_pi_install(self) -> None:
+        self.assertEqual(self.run_cli("--dry-run", paths=(None, NPM)), 0)
+        self.assertIn(f"npm install --global --ignore-scripts {PACKAGE}", self.stdout.getvalue())
+        self.run.assert_not_called()
 
-        output = io.StringIO()
-        with (
-            patch.object(install_pi.shutil, "which", side_effect=which),
-            patch.object(install_pi.subprocess, "run") as run,
-            redirect_stdout(output),
-        ):
-            result = install_pi.ensure_pi("0.84.2", dry_run=True)
-
+    def test_dry_run_only_probes_older_pi_and_reports_upgrade(self) -> None:
+        result = self.run_cli("--dry-run", paths=(PI, NPM), results=(version_result("1.9.0"),))
         self.assertEqual(result, 0)
-        run.assert_not_called()
-        self.assertIn("@earendil-works/pi-coding-agent@0.84.2", output.getvalue())
+        self.assertIn(f"npm install --global --ignore-scripts {PACKAGE}", self.stdout.getvalue())
+        self.assertEqual(self.run.call_args_list, [PROBE])
 
-    def test_reconciles_a_different_pi_version_with_npm(self) -> None:
-        def which(name: str) -> str | None:
-            return f"/usr/local/bin/{name}" if name in {"pi", "npm"} else None
+    def test_matching_version_only_probes_pi(self) -> None:
+        self.assertEqual(self.run_cli(paths=(PI,), results=(version_result(PIN + "\n"),)), 0)
+        self.assertEqual(self.run.call_args_list, [PROBE])
 
-        with (
-            patch.object(install_pi.shutil, "which", side_effect=which),
-            patch.object(install_pi, "get_pi_version", side_effect=["0.80.0", "0.84.2"]),
-            patch.object(install_pi, "ensure_midturn_compaction_patch") as patch_guard,
-            patch.object(install_pi.subprocess, "run") as run,
-            redirect_stdout(io.StringIO()),
-        ):
-            result = install_pi.ensure_pi("0.84.2", dry_run=False)
-
-        self.assertEqual(result, 0)
-        patch_guard.assert_called_once_with("/usr/local/bin/pi", "0.84.2", dry_run=False)
-        run.assert_called_once_with(
-            [
-                "/usr/local/bin/npm",
-                "install",
-                "--global",
-                "--ignore-scripts",
-                "@earendil-works/pi-coding-agent@0.84.2",
-            ],
-            check=True,
+    def test_upgrades_older_pi_numerically_and_verifies_exact_pin(self) -> None:
+        result = self.run_cli(
+            paths=(PI, NPM, PI),
+            results=(version_result("pi v1.9.12"), None, version_result(PIN)),
         )
+        self.assertEqual(result, 0)
+        self.assertEqual(self.run.call_args_list, [PROBE, INSTALL, PROBE])
+
+    def test_fails_if_install_does_not_produce_exact_pin_on_path(self) -> None:
+        result = self.run_cli(paths=(None, NPM, PI), results=(None, version_result("1.11.0")))
+        self.assertNotEqual(result, 0)
+        self.assertIn(PIN, self.stderr.getvalue())
+        self.assertIn("1.11.0", self.stderr.getvalue())
+        self.assertEqual(self.run.call_args_list, [INSTALL, PROBE])
+
+    def test_unknown_or_failed_version_probe_never_overwrites_existing_pi(self) -> None:
+        for probe in (
+            version_result("unknown"),
+            version_result("requires library 0.2.0"),
+            version_result("1.9.0", status=1),
+            OSError("cannot execute"),
+        ):
+            for args in ((), ("--dry-run",)):
+                with self.subTest(probe=probe, args=args):
+                    self.assertNotEqual(self.run_cli(*args, paths=(PI,), results=(probe,)), 0)
+                    self.assertIn("--version", self.stderr.getvalue())
+                    self.assertIn(PI, self.stderr.getvalue())
+                    self.assertEqual(self.run.call_args_list, [PROBE])
+
+    def test_prerelease_numbers_are_compared_numerically(self) -> None:
+        result = self.run_cli(
+            pin="1.10.0-rc.9", paths=(PI,), results=(version_result("1.10.0-rc.10"),)
+        )
+        self.assertEqual(result, 0)
+        self.assertIn("newer", self.stdout.getvalue())
+        self.assertEqual(self.run.call_args_list, [PROBE])
+
+    def test_newer_pi_is_kept_even_in_dry_run(self) -> None:
+        for args in ((), ("--dry-run",)):
+            with self.subTest(args=args):
+                result = self.run_cli(*args, pin="1.9.12", paths=(PI,), results=(version_result(PIN),))
+                self.assertEqual(result, 0)
+                self.assertIn("newer", self.stdout.getvalue())
+                self.assertIn(PIN, self.stdout.getvalue())
+                self.assertIn("1.9.12", self.stdout.getvalue())
+                self.assertEqual(self.run.call_args_list, [PROBE])
 
 
 if __name__ == "__main__":

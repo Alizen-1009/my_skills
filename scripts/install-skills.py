@@ -17,6 +17,8 @@ class Skill:
     name: str
     path: Path
     source: str
+    layer: str
+    root_license: Path | None = None
 
 
 @dataclass(frozen=True)
@@ -24,9 +26,11 @@ class Source:
     id: str
     root: Path
     source: str
+    layer: str
     recursive: bool
     include: frozenset[str]
     exclude: frozenset[str]
+    root_license: Path | None = None
 
 
 @dataclass(frozen=True)
@@ -49,7 +53,9 @@ def known_targets() -> list[Target]:
     codex_home = agent_home("CODEX_HOME", ".codex")
     pi_home = agent_home("PI_CODING_AGENT_DIR", ".pi/agent")
     claude_home = Path.home() / ".claude"
+    shared_home = Path.home() / ".agents"
     return [
+        Target("agy", shared_home, shared_home / "skills", "Restart Antigravity CLI"),
         Target("codex", codex_home, codex_home / "skills", "Restart Codex"),
         Target("pi", pi_home, pi_home / "skills", "Restart pi"),
         Target("claude", claude_home, claude_home / "skills", "Restart Claude Code"),
@@ -70,7 +76,7 @@ def repo_root() -> Path:
     return Path(__file__).resolve().parents[1]
 
 
-def load_sources(root: Path) -> list[Source]:
+def load_sources(root: Path, checkouts: dict[str, Path] | None = None) -> list[Source]:
     manifest_path = root / "skill-sources.json"
     if not manifest_path.exists():
         raise ValueError(f"Missing source manifest: {manifest_path}")
@@ -97,13 +103,22 @@ def load_sources(root: Path) -> list[Source]:
         if not source_id or not kind or not path:
             raise ValueError(f"invalid enabled source entry {index}: {entry}")
 
+        checkout = (checkouts or {}).get(source_id, root / path)
         if kind == "local":
-            source_root = root / path
+            layer = "personal"
+            source_root = checkout
         elif kind == "git-submodule":
+            layer = "upstream"
             skills_path = str(entry.get("skills_path", "skills")).strip() or "."
-            source_root = root / path / skills_path
+            source_root = checkout / skills_path
         else:
             raise ValueError(f"unknown kind {kind!r} for source {source_id}")
+
+        root_license = None
+        if entry.get("copy_root_license") is True:
+            root_license = checkout / "LICENSE"
+            if root_license.is_symlink() or not root_license.is_file():
+                raise ValueError(f"Missing or unsafe root LICENSE for {source_id}; check the submodule checkout")
 
         include_value = entry.get("include", [])
         exclude_value = entry.get("exclude", [])
@@ -117,9 +132,11 @@ def load_sources(root: Path) -> list[Source]:
                 id=source_id,
                 root=source_root,
                 source=label,
+                layer=layer,
                 recursive=bool(entry.get("recursive", False)),
                 include=include,
                 exclude=exclude,
+                root_license=root_license,
             )
         )
 
@@ -154,7 +171,15 @@ def discover_skills(source: Source) -> list[Skill]:
             continue
         if skill_dir.name in source.exclude:
             continue
-        skills.append(Skill(name=skill_dir.name, path=skill_dir.resolve(), source=source.source))
+        skills.append(
+            Skill(
+                name=skill_dir.name,
+                path=skill_dir,
+                source=source.source,
+                layer=source.layer,
+                root_license=source.root_license,
+            )
+        )
     return skills
 
 
@@ -257,27 +282,18 @@ def escape_markdown_cell(value: str) -> str:
     return value.replace("|", "\\|").replace("\n", " ")
 
 
-def render_skill_catalog(skills: list[Skill]) -> str:
+def render_skill_sources(skills: list[Skill]) -> list[str]:
     grouped: dict[str, list[Skill]] = {}
     for skill in skills:
         grouped.setdefault(skill.source, []).append(skill)
 
-    lines = [
-        "# 已安装 Skills 清单",
-        "",
-        "> 此文件由 `python3 scripts/install-skills.py --write-catalog` 自动生成，请勿手工维护。",
-        "",
-        f"当前默认安装集共 **{len(skills)}** 个 Skills。",
-        "",
-        "## 来源统计",
-        "",
-        "| 来源 | 数量 |",
-        "| --- | ---: |",
-    ]
-    for source, source_skills in grouped.items():
-        lines.append(f"| {escape_markdown_cell(source)} | {len(source_skills)} |")
+    lines: list[str] = []
+    if len(grouped) > 1:
+        lines.extend(["| 来源 | 数量 |", "| --- | ---: |"])
+        for source, source_skills in grouped.items():
+            lines.append(f"| {escape_markdown_cell(source)} | {len(source_skills)} |")
+        lines.append("")
 
-    lines.extend(["", "## Skills", ""])
     for source, source_skills in grouped.items():
         lines.extend(
             [
@@ -296,7 +312,43 @@ def render_skill_catalog(skills: list[Skill]) -> str:
             lines.append(f"| `{skill.name}` | {invocation} | {description} |")
         lines.append("")
 
-    return "\n".join(lines).rstrip() + "\n"
+    return lines
+
+
+def render_skill_catalog(skills: list[Skill]) -> str:
+    layers: dict[str, list[Skill]] = {"personal": [], "upstream": []}
+    for skill in skills:
+        layers[skill.layer].append(skill)
+
+    lines = [
+        "# Skills 分层清单",
+        "",
+        "> 此文件由 `python3 scripts/install-skills.py --write-catalog` 自动生成，请勿手工维护。",
+        "",
+        f"默认安装集共 **{len(skills)}** 个技能（L1 + L2）。分层表示维护责任，不改变安装顺序或[触发方式](SKILL_TRIGGERS.md)。",
+        "",
+        "| 维护层 | 技能数 | 只读查看 |",
+        "| --- | ---: | --- |",
+        f"| [L1 个人技能](#l1-个人技能) | {len(layers['personal'])} | `python3 scripts/install-skills.py --list personal` |",
+        f"| [L2 上游扩展](#l2-上游扩展) | {len(layers['upstream'])} | `python3 scripts/install-skills.py --list upstream` |",
+        "| [L3 Pi 运行环境](#l3-pi-运行环境) | — | `python3 scripts/install-pi-packages.py --list` |",
+        "",
+        "## L1 个人技能",
+        "",
+        "在 [skills/](skills/) 中维护工作流程、判断标准和配套资源。",
+        "",
+        *render_skill_sources(layers['personal']),
+        "## L2 上游扩展",
+        "",
+        "此表按 [external/](external/) 的子模块版本生成。[新机安装](README.md#new-machine-setup) 按 [skill-sources.json](skill-sources.json) 的 `setup_ref` 更新已选技能，内容和描述可能更新。",
+        "",
+        *render_skill_sources(layers['upstream']),
+        "## L3 Pi 运行环境",
+        "",
+        "[Pi CLI 和扩展包](pi-packages.json)、[可移植配置](pi-config/)与[新机安装](README.md#new-machine-setup)单独管理。",
+        "扩展包附带的技能不计入 L1 或 L2。详见 [Pi 包与运行机制](README.md#managed-pi-packages)。",
+    ]
+    return "\n".join(lines) + "\n"
 
 
 def print_skill_list(skills: list[Skill], warnings: list[str]) -> None:
@@ -356,7 +408,12 @@ def install_skill(skill: Skill, dest_dir: Path, mode: str, force: bool, dry_run:
 
     dest_dir.mkdir(parents=True, exist_ok=True)
     if mode == "copy":
-        shutil.copytree(skill.path, dest, symlinks=False)
+        shutil.copytree(
+            skill.path, dest, symlinks=False,
+            ignore=shutil.ignore_patterns(".git", "__pycache__", "*.pyc"),
+        )
+        if skill.root_license and not (dest / "LICENSE").exists():
+            shutil.copy2(skill.root_license, dest / "LICENSE")
     else:
         dest.symlink_to(skill.path, target_is_directory=True)
 
@@ -374,7 +431,7 @@ def main() -> int:
     )
     parser.add_argument(
         "--agent",
-        help="Comma-separated harnesses to install into: codex, pi, claude. "
+        help="Comma-separated harnesses to install into: codex, pi, claude, agy (shared). "
         "Defaults to pi.",
     )
     parser.add_argument(
@@ -396,8 +453,10 @@ def main() -> int:
     output_mode = parser.add_mutually_exclusive_group()
     output_mode.add_argument(
         "--list",
-        action="store_true",
-        help="List discovered skills with source and frontmatter description.",
+        nargs="?",
+        const="all",
+        choices=("all", "personal", "upstream"),
+        help="List the default skill set, optionally filtered by maintenance layer.",
     )
     output_mode.add_argument(
         "--write-catalog",
@@ -441,6 +500,8 @@ def main() -> int:
         return 1
 
     if args.list:
+        if args.list != "all":
+            skills = [skill for skill in skills if skill.layer == args.list]
         print_skill_list(skills, warnings)
         return 0
 

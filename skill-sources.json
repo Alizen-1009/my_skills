@@ -49,6 +49,12 @@
     },
     {
       "id": "addyosmani-agent-skills",
+      "setup_ref": "HEAD",
+      "include": [
+        "api-and-interface-design", "ci-cd-and-automation", "deprecation-and-migration",
+        "frontend-ui-engineering", "idea-refine", "observability-and-instrumentation",
+        "performance-optimization", "security-and-hardening", "shipping-and-launch"
+      ],
       "kind": "git-submodule",
       "repo": "https://github.com/addyosmani/agent-skills",
       "path": "external/addyosmani-agent-skills",
@@ -77,6 +83,11 @@
     },
     {
       "id": "anthropics-skills",
+      "setup_ref": "HEAD",
+      "include": [
+        "canvas-design", "doc-coauthoring", "docx", "frontend-design", "mcp-builder",
+        "pdf", "pptx", "slack-gif-creator", "theme-factory", "webapp-testing", "xlsx"
+      ],
       "kind": "git-submodule",
       "repo": "https://github.com/anthropics/skills",
       "path": "external/anthropics-skills",
@@ -108,6 +119,8 @@
     },
     {
       "id": "goutoujunshi",
+      "setup_ref": "HEAD",
+      "include": ["goutoujunshi"],
       "kind": "git-submodule",
       "repo": "https://github.com/powerycy/goutoujunshi.git",
       "path": "external/goutoujunshi",
@@ -130,6 +143,7 @@
     },
     {
       "id": "ai-infra-auto-driven-skills",
+      "setup_ref": "HEAD",
       "kind": "git-submodule",
       "repo": "https://github.com/BBuf/AI-Infra-Auto-Driven-SKILLS.git",
       "path": "external/ai-infra-auto-driven-skills",
@@ -151,12 +165,26 @@
     },
     {
       "id": "humanizer",
+      "setup_ref": "HEAD",
+      "include": ["humanizer"],
       "kind": "git-submodule",
       "repo": "https://github.com/blader/humanizer.git",
       "path": "external/humanizer",
       "skills_path": ".",
       "recursive": false,
       "enabled": true
+    },
+    {
+      "id": "last30days-skill",
+      "setup_ref": "stable-tag",
+      "kind": "git-submodule",
+      "repo": "https://github.com/mvanhorn/last30days-skill.git",
+      "path": "external/last30days-skill",
+      "skills_path": "skills",
+      "recursive": false,
+      "enabled": true,
+      "copy_root_license": true,
+      "include": ["last30days"]
     }
   ]
 }

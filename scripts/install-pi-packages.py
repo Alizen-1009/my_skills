@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import shutil
 import stat
 import subprocess
@@ -40,7 +41,21 @@ def pi_home() -> Path:
     return Path(override).expanduser() if override else Path.home() / ".pi/agent"
 
 
-def load_sources() -> list[tuple[str, str]]:
+def version_tuple(version: str) -> tuple[int, ...]:
+    if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version):
+        return ()
+    return tuple(map(int, version.split(".")))
+
+
+def node_version() -> str:
+    try:
+        result = subprocess.run(["node", "--version"], check=True, capture_output=True, text=True)
+    except (OSError, subprocess.CalledProcessError):
+        return "unknown"
+    return result.stdout.strip().removeprefix("v")
+
+
+def load_sources() -> list[tuple[str, str, str]]:
     manifest_path = repo_root() / "pi-packages.json"
     try:
         manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
@@ -56,7 +71,7 @@ def load_sources() -> list[tuple[str, str]]:
         print("pi-packages.json must contain a packages array", file=sys.stderr)
         return []
 
-    sources: list[tuple[str, str]] = []
+    sources: list[tuple[str, str, str]] = []
     for entry in entries:
         if not isinstance(entry, dict) or not entry.get("enabled", True):
             continue
@@ -65,7 +80,11 @@ def load_sources() -> list[tuple[str, str]]:
         if not package_id or not source:
             print(f"Skipping invalid Pi package entry: {entry}", file=sys.stderr)
             continue
-        sources.append((package_id, source))
+        minimum = entry.get("minNode", "")
+        if "minNode" in entry and (not isinstance(minimum, str) or not version_tuple(minimum)):
+            print(f"Invalid minNode for {package_id}: expected X.Y.Z", file=sys.stderr)
+            return []
+        sources.append((package_id, source, minimum))
     return sources
 
 
@@ -252,11 +271,9 @@ def main() -> int:
         return 1
 
     if args.list:
-        for package_id, source in sources:
+        for package_id, source, _minimum in sources:
             print(f"{package_id}\t{source}")
         return 0
-
-    sources = [(package_id, resolve_source(source)) for package_id, source in sources]
 
     requested = {
         name.strip() for name in (args.agent or "").split(",") if name.strip()
@@ -273,7 +290,14 @@ def main() -> int:
 
     settings_path = home / "settings.json"
     installed = installed_sources(settings_path)
-    for package_id, source in sources:
+    for package_id, source, minimum in sources:
+        if minimum:
+            current = node_version()
+            if version_tuple(current) < version_tuple(minimum):
+                print(f"[SKIP] {source} requires Node.js >= {minimum} (found {current}); "
+                      "switch Node versions and rerun bootstrap")
+                continue
+        source = resolve_source(source)
         if source in installed and package_is_current(source, home):
             print(f"[OK] {package_id} already installed from {source}")
             continue

@@ -78,7 +78,7 @@ class CuratedSkillSetTest(unittest.TestCase):
         self.assertTrue(
             {"blast-radius", "drawio-reconstruction", "figure-designer", "teach"}.issubset(names)
         )
-        self.assertEqual(len(skills), 57)
+        self.assertEqual(len(skills), 58)
 
     def test_manual_skill_set_matches_trigger_guide(self) -> None:
         skills, warnings = install_skills.discover_all(SCRIPT_PATH.parents[1])
@@ -136,6 +136,40 @@ class CuratedSkillSetTest(unittest.TestCase):
         self.assertTrue((skills[0].path / "agents/openai.yaml").is_file())
         self.assertIn("Rewrite AI-sounding text", install_skills.read_description(skills[0]))
 
+    def test_last30days_copy_contains_engine_references_and_license_only_from_selected_skill(self) -> None:
+        root = SCRIPT_PATH.parents[1]
+        source = next(s for s in install_skills.load_sources(root) if s.id == "last30days-skill")
+        self.assertEqual(source.include, {"last30days"})
+        skill, = install_skills.discover_skills(source)
+        self.assertEqual(skill.layer, "upstream")
+        self.assertEqual(skill.path, root / "external/last30days-skill/skills/last30days")
+        with tempfile.TemporaryDirectory() as temp_dir:
+            dest = Path(temp_dir)
+            install_skills.install_skill(skill, dest, "copy", False, False)
+            installed = dest / "last30days"
+            for resource in ("SKILL.md", "scripts/last30days.py", "references/runtime.md"):
+                self.assertTrue((installed / resource).is_file(), resource)
+            self.assertEqual((installed / "LICENSE").read_bytes(), (source.root.parent / "LICENSE").read_bytes())
+            for unrelated in (".git", ".claude-plugin", ".codex-plugin", "mcp"):
+                self.assertFalse((installed / unrelated).exists(), unrelated)
+
+    def test_layer_lists_partition_the_default_list_without_changing_rows(self) -> None:
+        def rows(*selector: str) -> list[str]:
+            output = io.StringIO()
+            with (
+                patch.object(sys, "argv", [str(SCRIPT_PATH), "--list", *selector]),
+                redirect_stdout(output),
+            ):
+                self.assertEqual(install_skills.main(), 0)
+            return output.getvalue().splitlines()
+
+        personal = rows("personal")
+        upstream = rows("upstream")
+        self.assertEqual((len(personal), len(upstream)), (7, 51))
+        self.assertCountEqual(personal + upstream, rows())
+        self.assertTrue(any(row.startswith("literature-review\t") for row in personal))
+        self.assertTrue(any(row.startswith("humanizer\t") for row in upstream))
+
     def test_generated_catalog_matches_discovered_skills(self) -> None:
         root = SCRIPT_PATH.parents[1]
         skills, warnings = install_skills.discover_all(root)
@@ -148,6 +182,32 @@ class CuratedSkillSetTest(unittest.TestCase):
 
 
 class CatalogInvocationTest(unittest.TestCase):
+    def test_layers_follow_source_kind_not_label_or_order(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            (root / "skill-sources.json").write_text(
+                '{"sources": ['
+                '{"id": "local", "kind": "git-submodule", "path": "vendor"},'
+                '{"id": "mine", "kind": "local", "path": "skills"}]}',
+                encoding="utf-8",
+            )
+            for path in ("vendor/skills/shared", "skills/shared", "skills/custom"):
+                skill_dir = root / path
+                skill_dir.mkdir(parents=True)
+                (skill_dir / "SKILL.md").write_text("Example", encoding="utf-8")
+
+            skills, warnings = install_skills.discover_all(root)
+            self.assertEqual(len(warnings), 1)
+            catalog = install_skills.render_skill_catalog(skills)
+            personal, rest = catalog.split("## L2 上游扩展")
+            upstream, runtime = rest.split("## L3 Pi 运行环境")
+            self.assertIn("| `custom` |", personal)
+            self.assertNotIn("| `shared` |", personal)
+            self.assertIn("| `shared` |", upstream)
+            self.assertNotIn("| `custom` |", upstream)
+            self.assertIn("pi-packages.json", runtime)
+            self.assertIn("**2**", catalog)
+
     def test_marks_only_frontmatter_opt_out_as_manual(self) -> None:
         cases = [
             ("disable-model-invocation: true\n", "", True),
@@ -165,7 +225,7 @@ class CatalogInvocationTest(unittest.TestCase):
                         + frontmatter + "---\n" + body,
                         encoding="utf-8",
                     )
-                    skill = install_skills.Skill("example", skill_dir, "local")
+                    skill = install_skills.Skill("example", skill_dir, "local", "personal")
                     catalog = install_skills.render_skill_catalog([skill])
                     invocation = (
                         "**仅手动调用**：`/skill:example`"
@@ -186,7 +246,7 @@ class DescriptionParsingTest(unittest.TestCase):
                 '---\nname: quoted\ndescription: Example like "do this."\n---\n',
                 encoding="utf-8",
             )
-            skill = install_skills.Skill("quoted", skill_dir, "local")
+            skill = install_skills.Skill("quoted", skill_dir, "local", "personal")
 
             self.assertEqual(
                 install_skills.read_description(skill),
@@ -207,7 +267,7 @@ class DescriptionParsingTest(unittest.TestCase):
                 "---\n",
                 encoding="utf-8",
             )
-            skill = install_skills.Skill("multiline", skill_dir, "upstream")
+            skill = install_skills.Skill("multiline", skill_dir, "upstream", "upstream")
 
             self.assertEqual(
                 install_skills.read_description(skill),
@@ -396,7 +456,7 @@ class StandaloneCopyTest(unittest.TestCase):
         (support / "helper.txt").write_text("Helper contents", encoding="utf-8")
         (source / "references").symlink_to(support, target_is_directory=True)
         (source / "helper.txt").symlink_to(support / "helper.txt")
-        return install_skills.Skill("example", source, "local")
+        return install_skills.Skill("example", source, "local", "personal")
 
     def test_cli_defaults_to_standalone_copy(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:

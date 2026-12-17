@@ -28,9 +28,11 @@
 
 ## 其余技能
 
-本次更新后的权威安装集合为 **57 个技能：8 个手动专用，49 个可按任务自动匹配**。自动匹配不代表每次都一定加载；要确保使用某个技能，所有技能都可以显式输入 `/skill:<name>`。
+当前 L1 + L2 默认安装集合为 **58 个技能：8 个手动专用，50 个可按任务自动匹配**。自动匹配不代表每次都一定加载；要确保使用某个技能，所有技能都可以显式输入 `/skill:<name>`。
 
 例如：论文写作匹配 `academic-writing`，PDF 处理匹配 `pdf`，调试匹配 `diagnosing-bugs`，去 AI 文风匹配 `humanizer`。`theme-factory` 的主题确认、`goutoujunshi` 的长期记忆同意等属于具体动作的确认要求，不等于整个技能必须手动触发。
+
+`last30days` 是 L2 技能，建议用 `/skill:last30days 最近 30 天 vLLM 的社区反馈` 显式发起联网调研。首次配置、浏览器会话访问和发布需要单独确认。L3 的 Context Mode 另带 `ctx-stats`、`ctx-doctor` 和 `ctx-upgrade` 三个手动命令，不计入上表。为保持版本锁定，升级请改 `pi-packages.json`，不要直接调用 `ctx-upgrade`。
 
 ## 更新后重新核对
 
