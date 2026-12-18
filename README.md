@@ -26,9 +26,9 @@ git pull --ff-only && ./setup.sh
 
 | 内容 | 每次运行 `setup.sh` 时的策略 |
 | --- | --- |
-| Pi、Codex | 读取 npm `latest` 稳定版本号，再按该精确版本安装到用户专用目录；不降级该目录里更新的 CLI。 |
-| `agy` | 使用 [Google 安装器](https://antigravity.google/cli/install.sh) 的平台清单，校验 SHA-512 与 `--version` 后替换。 |
-| Python、Node | 复用 Python ≥3.12、Node ≥24.15.0 和 npm，缺少时用 uv 安装 Python 3.13、补齐 Node 26.15.0 LTS。下载的 uv 和 Node 按仓库内 SHA-256 校验。 |
+| Pi、Codex | 优先检查 `PATH` 上已有版本（不降级）；缺少或过旧时读取 npm `latest` 稳定版本号并直接安装/更新到当前可写的全局 npm（全局不可写时才落到 `~/.local/share/my-skills/bin`）。若由 npm 之外的方式管理且过旧，会提示跳过而不装重复副本。 |
+| `agy` | 优先检查 `PATH` 上已有版本；过旧且为可写普通文件时，使用 [Google 安装器](https://antigravity.google/cli/install.sh) 的平台清单校验 SHA-512 与 `--version` 后原地替换；全新机器则装到 `~/.local/share/my-skills/bin/agy`。 |
+| Python、Node | 复用 Python ≥3.12、Node ≥24.15.0 和 npm；缺少或过旧时，Python 用 uv 装 3.13，Node 若检测到 `nvm` 则直接 `nvm install 26.15.0 --reinstall-packages-from=current`，否则补齐按 SHA-256 校验的 Node 26.15.0 LTS。 |
 | 个人技能 | 取当前仓库 `skills/` 的内容。 |
 | 上游技能 | [skill-sources.json](skill-sources.json) 的 `setup_ref` 控制更新：`HEAD` 跟随默认分支，仅限明确列出的技能；`stable-tag` 选最高 `vX.Y.Z` 正式版；未指定的来源使用已提交的子模块版本。目录缺失、重复名称或不安全的链接会中止安装。 |
 | Pi 扩展与配置 | 使用 [pi-packages.json](pi-packages.json) 的固定版本和 `pi-config/`。扩展可以执行代码，不在每次安装时自动更换版本。 |
@@ -37,10 +37,10 @@ git pull --ff-only && ./setup.sh
 
 ### 本机会改哪些文件？
 
-- `~/.local/share/my-skills/` 保存专用 CLI、必要的运行时、按提交缓存的上游源码和 `skills.json` 校验记录。不会切换 nvm 或改写原有全局安装。安装时打印实际提交，不移动仓库内子模块。
+- `~/.local/share/my-skills/` 保存按提交缓存的上游源码和 `skills.json` 校验记录；仅在缺少兼容运行时、全局 npm 不可写或首次安装 `agy` 时，才会在其中放置专用运行时或 CLI。安装时打印实际提交，不移动仓库内子模块。
 - `~/.agents/skills/` 是三个工具共同读取的目录。只刷新本脚本安装且未改动的副本；遇到旧机器已有的目录、链接、手改或新增文件会提示 `[SKIP]`，不删除已移出清单的旧技能。其他目录里的同名技能可能优先生效。迁移已有机器时先备份、核对，不要直接 `--force`。
 - `~/.pi/agent/` 保存 Pi 扩展和合并后的设置，支持 `PI_CODING_AGENT_DIR`。Codex 和 `agy` 的账号和配置不由本仓库管理。
-- 在 Bash/Zsh 的 `.bashrc` 或 `.zshrc` 末尾添加一次 PATH。它会优先使用专用目录的工具。若使用自己的 shell 配置，运行 `MY_SKILLS_NO_PROFILE=1 ./setup.sh`，按输出自行设置 PATH。
+- 仅当 `~/.local/share/my-skills/bin` 或 `node/bin` 实际安装了文件时，才会在 Bash/Zsh 的 `.bashrc` 或 `.zshrc` 末尾添加对应 `PATH`（已有完整环境时不改动 shell 配置）。若想自行管理，运行 `MY_SKILLS_NO_PROFILE=1 ./setup.sh`。
 
 如果不想跟随上游，使用下面的[固定版本安装](#repository-bootstrap)替代新机模式。不要同时向多个目录装一份相同的技能。
 

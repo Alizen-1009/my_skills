@@ -8,12 +8,11 @@ case "$#:${1-}" in
   1:--help) usage; exit 0 ;;
   1:--dry-run)
     printf '%s\n' \
-      '[DRY] Prepend ~/.local/share/my-skills/{bin,node/bin} to PATH for this run.' \
-      '[DRY] Reuse Python >=3.12 or install Python 3.13 via uv; reuse Node >=24.15.0 with npm.' \
-      '[DRY] If needed, download uv 0.13.17 and/or Node 26.15.0 to temporary storage; verify SHA256 before extraction.' \
-      '[DRY] Run scripts/setup-machine.py: resolve latest Pi and Codex from npm, verify Antigravity CLI (agy), install all three.' \
+      '[DRY] Reuse Python >=3.12 or install Python 3.13 via uv into ~/.local/share/my-skills/bin.' \
+      '[DRY] Reuse Node >=24.15.0 with npm; if older/missing, upgrade via nvm or install verified Node 26.15.0 (SHA256).' \
+      '[DRY] Run scripts/setup-machine.py: resolve latest Pi and Codex from npm, verify Antigravity CLI (agy), update in place when possible.' \
       '[DRY] Cache allowed upstream skill revisions under ~/.local/share/my-skills/sources; share ~/.agents/skills and preserve unmanaged files.' \
-      '[DRY] Install pinned Pi packages, merge settings, append PATH to .bashrc/.zshrc unless MY_SKILLS_NO_PROFILE=1, then log in manually.'
+      '[DRY] Install pinned Pi packages, merge settings, append PATH to .bashrc/.zshrc only if private binaries were installed (unless MY_SKILLS_NO_PROFILE=1), then log in manually.'
     exit 0 ;;
   *) usage >&2; exit 2 ;;
 esac
@@ -66,9 +65,10 @@ install_release() (
   mv -n "$tmp/${archive%.tar.gz}${4:-}" "$dest"
 )
 
-mkdir -p "$bin"
+mkdir -p "$base"
 python=python3
 if ! python3 -B -c 'import sys; sys.exit(sys.version_info < (3, 12))' 2>/dev/null; then
+  mkdir -p "$bin"
   python=$bin/python3.13
   if [[ ! -e $python && ! -L $python ]]; then
     if ! command -v uv >/dev/null; then
@@ -93,8 +93,21 @@ node_ok() {
     npm --version >/dev/null 2>&1
 }
 if ! node_ok; then
-  install_release "https://nodejs.org/dist/v26.15.0/node-v26.15.0-$node_target.tar.gz" "$node_sha" "$base/node"
-  hash -r
-  node_ok || die 'Node >=24.15.0 and npm required'
+  nvm_sh=${NVM_DIR:-$HOME/.nvm}/nvm.sh
+  if [[ -s $nvm_sh ]]; then
+    reinstall=()
+    if command -v node >/dev/null; then reinstall=(--reinstall-packages-from=current); fi
+    set +u
+    # shellcheck disable=SC1090
+    . "$nvm_sh"
+    if nvm install 26.15.0 "${reinstall[@]}"; then nvm alias default 26.15.0 || true; fi
+    set -u
+    hash -r
+  fi
+  if ! node_ok; then
+    install_release "https://nodejs.org/dist/v26.15.0/node-v26.15.0-$node_target.tar.gz" "$node_sha" "$base/node"
+    hash -r
+    node_ok || die 'Node >=24.15.0 and npm required'
+  fi
 fi
 exec "$python" -B scripts/setup-machine.py

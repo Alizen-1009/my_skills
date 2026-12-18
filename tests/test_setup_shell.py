@@ -74,6 +74,34 @@ class SetupShellTest(unittest.TestCase):
         self.assertEqual(output, [str(self.repo), f"{self.base}/bin:{self.base}/node/bin:{self.tools}",
                                   str(self.tools / "python3"), "-B scripts/setup-machine.py"])
         self.assertFalse(self.log.exists())
+        self.assertFalse((self.base / "bin").exists())
+        self.assertFalse((self.base / "node").exists())
+
+    def test_upgrades_node_via_nvm_when_present(self):
+        self.tool("python3", PYTHON)
+        self.tool("node", 'printf "v24.12.0\\n"')
+        self.tool("npm", '[ "$1" = --version ]')
+        nvm_dir = self.home / ".nvm"
+        nvm_dir.mkdir()
+        nvm_bin = self.root / "nvm-node/bin"
+        nvm_bin.mkdir(parents=True)
+        for name, body in [("node", 'printf "v26.15.0\\n"'), ("npm", "exit 0")]:
+            p = nvm_bin / name
+            p.write_text("#!/bin/sh\n" + body + "\n", encoding="utf-8")
+            p.chmod(0o755)
+        (nvm_dir / "nvm.sh").write_text(
+            f'nvm() {{\n'
+            f'  printf "nvm %s\\n" "$*" >> "$LOG"\n'
+            f'  if [ "$1" = install ]; then export PATH="{nvm_bin}:$PATH"; fi\n'
+            f'}}\n',
+            encoding="utf-8",
+        )
+        self.invoke()
+        self.assertEqual(self.log.read_text().splitlines(), [
+            "nvm install 26.15.0 --reinstall-packages-from=current",
+            "nvm alias default 26.15.0",
+        ])
+        self.assertFalse((self.base / "node").exists())
 
     def test_bootstrap_both_runtimes_and_reuse_on_second_run(self):
         self.env.update(OS="Linux", ARCH="x86_64")

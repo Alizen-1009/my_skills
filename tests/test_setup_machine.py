@@ -34,8 +34,10 @@ class MachineTest(unittest.TestCase):
         output.__enter__()
         self.addCleanup(output.__exit__, None, None, None)
 
-    def test_installs_only_needed_exact_npm_versions_into_private_prefix(self):
-        with (patch.object(machine, "installed", side_effect=["1.12.0", None, "0.178.0"]),
+    def test_installs_only_needed_exact_npm_versions_into_private_prefix_when_unwritable(self):
+        with (patch.object(shutil, "which", return_value=None),
+              patch.object(machine, "installed", side_effect=["1.12.0", None, "0.178.0"]),
+              patch.object(machine, "npm_prefix", return_value=(self.home, False)),
               patch.object(subprocess, "check_output", side_effect=['"1.10.0"', '"0.178.0"']),
               patch.object(subprocess, "run") as run):
             machine.install_npm_clis(self.home)
@@ -44,6 +46,25 @@ class MachineTest(unittest.TestCase):
         self.assertFalse(any("pi-coding-agent" in str(s) for s in args))
         self.assertEqual(args[args.index("--prefix") + 1], self.home)
         self.assertIn("--ignore-scripts", args)
+
+    def test_npm_clis_update_writable_global_prefix_and_skip_external(self):
+        gprefix = self.home / "global"
+        (gprefix / "bin").mkdir(parents=True)
+        pi_exe = gprefix / "bin/pi"
+        pi_exe.touch()
+        ext_codex = self.home / "ext/codex"
+        ext_codex.parent.mkdir()
+        ext_codex.touch()
+        with (patch.object(shutil, "which", side_effect=[str(pi_exe), str(ext_codex)]),
+              patch.object(machine, "installed", side_effect=["1.9.0", "0.170.0", "1.10.0"]),
+              patch.object(machine, "npm_prefix", return_value=(gprefix, True)),
+              patch.object(subprocess, "check_output", side_effect=['"1.10.0"', '"0.178.0"']),
+              patch.object(subprocess, "run") as run):
+            machine.install_npm_clis(self.home)
+        args = run.call_args.args[0]
+        self.assertNotIn("--prefix", args)
+        self.assertIn("@earendil-works/pi-coding-agent@1.10.0", args)
+        self.assertFalse(any("codex" in str(s) for s in args))
 
     def test_unexpected_registry_tag_is_not_installed(self):
         with (patch.object(subprocess, "check_output", return_value='"1.11.0-beta.1"'),
@@ -59,7 +80,8 @@ class MachineTest(unittest.TestCase):
             package.addfile(member, io.BytesIO(b"new"))
         info = {"version": "1.5.32", "sha512": "wrong",
                 "url": "https://storage.googleapis.com/antigravity-public/test.tar.gz"}
-        exe = self.home / "bin/agy"
+        exe = self.home / "local-bin/agy"
+        exe.parent.mkdir()
         exe.write_bytes(b"old")
 
         def download(url, dest):
@@ -68,7 +90,8 @@ class MachineTest(unittest.TestCase):
             else:
                 shutil.copyfile(archive, dest)
 
-        with (patch.object(machine, "download", side_effect=download),
+        with (patch.object(shutil, "which", return_value=str(exe)),
+              patch.object(machine, "download", side_effect=download),
               patch.object(machine, "installed", side_effect=["1.5.20", "1.5.20", "1.5.32"])):
             with self.assertRaisesRegex(ValueError, "SHA-512"):
                 machine.install_agy(self.home)
@@ -77,18 +100,47 @@ class MachineTest(unittest.TestCase):
             machine.install_agy(self.home)
         self.assertEqual(exe.read_bytes(), b"new")
         self.assertTrue(os.access(exe, os.X_OK))
+        self.assertFalse((self.home / "bin/agy").exists())
 
-    def test_path_setup_is_idempotent_and_optional(self):
+    def test_agy_skips_up_to_date_and_symlinked_installs(self):
+        target = self.home / "real-agy"
+        target.write_bytes(b"old")
+        link = self.home / "agy-link"
+        link.symlink_to(target)
+        info = {"version": "1.5.32", "sha512": "unused",
+                "url": "https://storage.googleapis.com/antigravity-public/test.tar.gz"}
+
+        def download(_url, dest):
+            dest.write_text(json.dumps(info))
+
+        with (patch.object(shutil, "which", return_value=str(link)),
+              patch.object(machine, "download", side_effect=download),
+              patch.object(machine, "installed", side_effect=["1.5.32", "1.5.20"])):
+            machine.install_agy(self.home)
+            machine.install_agy(self.home)
+        self.assertEqual(target.read_bytes(), b"old")
+
+    def test_path_setup_is_skipped_when_empty_and_idempotent_when_populated(self):
         rc = self.home / ".zshrc"
         rc.write_text("# keep me\n")
+        base = self.home / ".local/share/my-skills"
+        with patch.dict(os.environ, {"SHELL": "/bin/zsh"}):
+            machine.configure_path(self.home, base)
+            self.assertEqual(rc.read_text(), "# keep me\n")
+            (base / "bin").mkdir(parents=True)
+            machine.configure_path(self.home, base)
+            self.assertEqual(rc.read_text(), "# keep me\n")
+            (base / "bin/agy").touch()
         with patch.dict(os.environ, {"SHELL": "/bin/zsh", "MY_SKILLS_NO_PROFILE": "1"}):
-            machine.configure_path(self.home)
+            machine.configure_path(self.home, base)
             self.assertEqual(rc.read_text(), "# keep me\n")
             os.environ.pop("MY_SKILLS_NO_PROFILE")
-            machine.configure_path(self.home)
-            machine.configure_path(self.home)
-        self.assertTrue(rc.read_text().startswith("# keep me\n"))
-        self.assertEqual(rc.read_text().count("export PATH="), 1)
+            machine.configure_path(self.home, base)
+            machine.configure_path(self.home, base)
+        content = rc.read_text()
+        self.assertTrue(content.startswith("# keep me\n"))
+        self.assertEqual(content.count("export PATH="), 1)
+        self.assertIn("$HOME/.local/share/my-skills/bin:$PATH", content)
 
     def test_real_local_git_resolution_and_non_destructive_skill_refresh(self):
         remote = self.home / "remote"
